@@ -1,6 +1,9 @@
 """YouTube Data API v3 uploader with OAuth2, metadata sanitization, and thumbnails."""
 import os
 import re
+import time
+from PIL import Image
+from googleapiclient.errors import HttpError
 from pathlib import Path
 
 import config
@@ -194,18 +197,81 @@ def upload(
         raise RuntimeError("YouTube upload returned no video ID")
     print(f"✓ Video uploaded successfully! Video ID: {video_id}", flush=True)
 
-    if thumb and thumb.exists():
+        if thumb and thumb.is_file():
         try:
-            print(f"Setting custom thumbnail from '{thumb.name}'...", flush=True)
-            youtube.thumbnails().set(
-                videoId=video_id,
-                media_body=MediaFileUpload(str(thumb), mimetype="image/jpeg"),
-            ).execute()
-            print("✓ Thumbnail attached successfully!", flush=True)
-        except Exception as e:
+            # Prepare a YouTube-compatible JPEG.
+            prepared = thumb.with_name("youtube_thumb.jpg")
+
+            with Image.open(thumb) as image:
+                image = image.convert("RGB")
+                image.thumbnail((1280, 720))
+
+                for quality in (90, 80, 70, 60, 50):
+                    image.save(
+                        prepared,
+                        format="JPEG",
+                        quality=quality,
+                        optimize=True,
+                    )
+
+                    if prepared.stat().st_size < 2_000_000:
+                        break
+
+            if prepared.stat().st_size >= 2_000_000:
+                raise ValueError("Thumbnail exceeds 2 MB")
+
             print(
-                f"[Warning] Failed to set thumbnail ({e}). You can set it manually in YouTube Studio.",
+                f"[Thumbnail] Size: "
+                f"{prepared.stat().st_size / 1024:.1f} KB",
                 flush=True,
             )
+
+            for attempt in range(1, 6):
+                try:
+                    print(
+                        f"Uploading thumbnail "
+                        f"(Attempt {attempt}/5)...",
+                        flush=True,
+                    )
+
+                    youtube.thumbnails().set(
+                        videoId=video_id,
+                        media_body=MediaFileUpload(
+                            str(prepared),
+                            mimetype="image/jpeg",
+                            resumable=False,
+                        ),
+                    ).execute()
+
+                    print(
+                        "Thumbnail attached successfully!",
+                        flush=True,
+                    )
+                    break
+
+                except HttpError as e:
+                    status = e.resp.status
+
+                    print(
+                        f"[Thumbnail ERROR] HTTP {status}: {e}",
+                        flush=True,
+                    )
+
+                    if status not in (429, 500, 502, 503, 504):
+                        break
+
+                    if attempt < 5:
+                        time.sleep(5 * attempt)
+
+        except Exception as e:
+            print(
+                f"[Thumbnail ERROR] {e}",
+                flush=True,
+            )
+    else:
+        print(
+            f"[Thumbnail ERROR] File not found: {thumb}",
+            flush=True,
+        )
 
     return video_id
