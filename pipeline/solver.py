@@ -101,7 +101,8 @@ MANDATORY CORRECTNESS RULES:
    refer to the Python implementation's real line numbers; keep the Java implementation reasonably aligned.
 9. On-screen text and code must remain English. If the selected narration language is Hindi/Hinglish, only spoken
    narration fields must use conversational Hinglish and follow the phonetic rules.
-10. Output only the complete JSON object. No markdown fences, comments, or explanation outside JSON.
+10. Python may use up to 120 lines and Java up to 150. For in-place problems return the modified output explicitly in Python.
+11. Output only the complete JSON object. No markdown fences, comments, or explanation outside JSON.
 """
 
 
@@ -205,7 +206,13 @@ def _validate_tests_against_signatures(sol: dict) -> None:
                 )
 
 
-def generate_verified(problem: dict, work_dir: Path | None = None, attempts: int = 3) -> tuple[dict, dict]:
+def _sudoku_tests():
+    # Known valid puzzle and digit permutations preserve uniqueness.
+    rows = ["53..7....", "6..195...", ".98....6.", "8...6...3", "4..8.3..1", "7...2...6", ".6....28.", "...419..5", "....8..79"]
+    return [[[list(row.translate(str.maketrans("123456789", digits))) for row in rows]] for digits in ("123456789", "234567891", "987654321")]
+
+
+def generate_verified(problem: dict, work_dir: Path | None = None, attempts: int = 5) -> tuple[dict, dict]:
     # 1. Check local cache first; stale or invalid caches are regenerated.
     cache_file = (work_dir / "solution.json") if work_dir else None
     if cache_file and cache_file.exists():
@@ -213,6 +220,9 @@ def generate_verified(problem: dict, work_dir: Path | None = None, attempts: int
             print(f"✓ Found cached solution at {cache_file.name}. Verifying it...")
             sol = json.loads(cache_file.read_text(encoding="utf-8"))
             sol = verifier.normalize_sol(sol)
+            sol["problem_id"] = int(problem["id"])
+            if sol["problem_id"] == 37:
+                sol["tests"] = _sudoku_tests()
             _validate_tests_against_signatures(sol)
             results = verifier.verify(sol)
             return sol, results
@@ -234,6 +244,9 @@ def generate_verified(problem: dict, work_dir: Path | None = None, attempts: int
             print(f"Sending prompt to Gemini (Attempt {attempt}/{attempts})...", flush=True)
             sol = llm.ask_json(system_prompt, base + feedback)
             sol = verifier.normalize_sol(sol)
+            sol["problem_id"] = int(problem["id"])
+            if sol["problem_id"] == 37:
+                sol["tests"] = _sudoku_tests()
             _validate_tests_against_signatures(sol)
             results = verifier.verify(sol)
             print(f"✓ Solutions verified on attempt {attempt}!")
