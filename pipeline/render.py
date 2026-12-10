@@ -220,7 +220,16 @@ def render_frame(beat: dict, problem: dict) -> Image.Image:
         ch = 700
 
         code_panel = Image.new("RGB", (cw, ch), D.PANEL)
-        D.draw_code(code_panel, code_text, (0, 0, cw, ch), visible=visible, active=active)
+        lines = code_text.splitlines()
+        focus = active[0] if active else (visible or len(lines))
+        start = max(0, min(focus - 10, len(lines) - 20))
+        if len(lines) > 20:
+            local_visible = max(0, min(20, visible - start)) if visible is not None else None
+            local_active = (max(1, active[0]-start), min(20, active[1]-start)) if active else None
+            D.draw_code(code_panel, "\n".join(lines[start:start+20]), (0, 0, cw, ch), visible=local_visible, active=local_active)
+            ImageDraw.Draw(code_panel).text((12, ch-28), f"Source lines {start+1}-{min(start+20,len(lines))}", font=D.font(18), fill=D.MUTED)
+        else:
+            D.draw_code(code_panel, code_text, (0, 0, cw, ch), visible=visible, active=active)
         img.paste(code_panel, (PAD, 190))
 
         mode = spec.get("mode")
