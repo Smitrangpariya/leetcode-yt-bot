@@ -197,7 +197,7 @@ def upload(
         raise RuntimeError("YouTube upload returned no video ID")
     print(f"✓ Video uploaded successfully! Video ID: {video_id}", flush=True)
 
-        if thumb and thumb.is_file():
+    if thumb and thumb.is_file():
         try:
             # Prepare a YouTube-compatible JPEG.
             prepared = thumb.with_name("youtube_thumb.jpg")
