@@ -371,18 +371,84 @@ def _check_shape(sol: dict) -> None:
                 raise VerifyError(f"{a['name']}: bad step {s}")
 
 
+
+def _check_combination_sum_ii(args, output):
+    """Check #40 against an independent bounded-subset-sum reference."""
+    if not isinstance(args, list) or len(args) != 2:
+        raise VerifyError("#40 requires [candidates, target]")
+    candidates, target = args
+    if (type(target) is not int or not 1 <= target <= 30
+            or not isinstance(candidates, list) or not 1 <= len(candidates) <= 100
+            or any(type(x) is not int or not 1 <= x <= 50 for x in candidates)):
+        raise VerifyError("Invalid test input for problem #40")
+    if not isinstance(output, list) or any(
+        not isinstance(row, list) or any(type(x) is not int for x in row)
+        for row in output
+    ):
+        raise VerifyError("Expected a list of integer combinations")
+
+    actual = [tuple(sorted(row)) for row in output]
+    if len(actual) != len(set(actual)):
+        raise VerifyError("Duplicate combinations returned")
+
+    # Descending totals ensure each occurrence is used at most once.
+    reachable = [set() for _ in range(target + 1)]
+    reachable[0].add(())
+    for value in sorted(candidates):
+        for total in range(target, value - 1, -1):
+            reachable[total].update(
+                combo + (value,) for combo in reachable[total - value]
+            )
+    expected = reachable[target]
+    actual_set = set(actual)
+    if actual_set != expected:
+        missing = sorted(expected - actual_set)[:5]
+        extra = sorted(actual_set - expected)[:5]
+        raise VerifyError(f"Missing combinations: {missing}; invalid combinations: {extra}")
+
+
 def verify(sol: dict) -> dict:
-    """Raises VerifyError on any problem. Returns {approach_name: [outputs per test]}."""
+    """Execute all approaches and apply problem-specific output validation."""
     _check_shape(sol)
     results = {}
+    tests = sol["tests"]
+    problem_id = sol.get("problem_id")
+    if problem_id == 40:
+        print("[Verifier v40] Independent Combination Sum II validation enabled.", flush=True)
+
     for a in sol["approaches"]:
+        name = a["name"]
+        if name in results:
+            raise VerifyError(f"Duplicate approach name: {name}")
         try:
             adapted_code = _ensure_solution_entrypoint(a["code"])
-            results[a["name"]] = _run(HARNESS, [adapted_code, sol["tests"], sol.get("problem_id")])
+            outputs = _run(HARNESS, [adapted_code, tests, problem_id])
+            if not isinstance(outputs, list) or len(outputs) != len(tests):
+                raise VerifyError("Incorrect number of test outputs")
+            if problem_id == 40:
+                for index, (args, output) in enumerate(zip(tests, outputs), 1):
+                    try:
+                        _check_combination_sum_ii(args, output)
+                    except VerifyError as e:
+                        raise VerifyError(f"Test {index}: {e}") from e
+            results[name] = outputs
         except VerifyError as e:
-            raise VerifyError(f"{a['name']}: {e}")
+            raise VerifyError(f"{name}: {e}") from e
+
+    # #40 is validated independently; order within and between combinations
+    # is irrelevant. Keep original output order for video narration.
+    if problem_id == 40:
+        print("[Verifier v40] All approaches passed independent validation.", flush=True)
+        return results
+
     names = list(results)
-    for n in names[1:]:
-        if results[n] != results[names[0]]:
-            raise VerifyError(f"'{n}' disagrees with '{names[0]}' on some test")
+    for name in names[1:]:
+        for index, (expected, actual) in enumerate(zip(results[names[0]], results[name]), 1):
+            if expected != actual:
+                raise VerifyError(
+                    f"'{name}' disagrees with '{names[0]}' on test {index}. "
+                    f"Input: {repr(tests[index - 1])[:300]}. "
+                    f"First output: {repr(expected)[:300]}. "
+                    f"Second output: {repr(actual)[:300]}."
+                )
     return results
